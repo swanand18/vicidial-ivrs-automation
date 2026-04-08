@@ -1,0 +1,50 @@
+# ============================================================
+# crontab.example
+# VICIdial IVRS Automation — Cron Job Schedule
+#
+# To install: crontab -e  → paste these lines
+# ============================================================
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+MAILTO=""
+
+# ── Module 1: IVR Reports ──────────────────────────────────
+
+# Generate & email daily IVR report at 18:30 (after business hours)
+30 18 * * * /opt/vicidial-ivrs-automation/scripts/reports/export_report_email.sh >> /var/log/vicidial-automation/cron.log 2>&1
+
+# Generate yesterday's report at 06:00 (as a safety catch if 18:30 failed)
+0  6  * * * /opt/vicidial-ivrs-automation/scripts/reports/export_report_email.sh --date $(date -d yesterday '+%Y-%m-%d') >> /var/log/vicidial-automation/cron.log 2>&1
+
+
+# ── Module 3: Prank Caller Detection ──────────────────────
+
+# Run prank detection every 15 minutes during business hours
+*/15 9-18 * * 1-6 python3 /opt/vicidial-ivrs-automation/scripts/barring/prank_detector.py >> /var/log/vicidial-automation/prank_detector.log 2>&1
+
+
+# ── Module 4: Voice Logger Index ──────────────────────────
+
+# Index new recordings every hour
+0 * * * * python3 /opt/vicidial-ivrs-automation/scripts/voice_logger/recording_index.py >> /var/log/vicidial-automation/recording_index.log 2>&1
+
+# Daily recording cleanup at 02:00 AM
+0 2 * * * /opt/vicidial-ivrs-automation/scripts/voice_logger/recording_cleanup.sh >> /var/log/vicidial-automation/recording_cleanup.log 2>&1
+
+
+# ── Module 6: CRM Lead Import ─────────────────────────────
+
+# Import CRM leads daily at 08:00 AM (before campaigns start)
+0 8 * * 1-6 python3 /opt/vicidial-ivrs-automation/scripts/dialer/crm_lead_import.py --file /opt/ivrs-reports/leads/pending_leads.csv --campaign AUTO_DIALER >> /var/log/vicidial-automation/lead_import.log 2>&1
+
+# Start outbound campaign at 09:05 AM (5 min after business hours start)
+5 9 * * 1-6 /opt/vicidial-ivrs-automation/scripts/dialer/campaign_launcher.sh start AUTO_DIALER >> /var/log/vicidial-automation/campaign.log 2>&1
+
+# Pause outbound campaign at 18:00 sharp
+0 18 * * 1-6 /opt/vicidial-ivrs-automation/scripts/dialer/campaign_launcher.sh pause AUTO_DIALER >> /var/log/vicidial-automation/campaign.log 2>&1
+
+
+# ── Log rotation (keep last 30 days) ──────────────────────
+
+0 3 * * * find /var/log/vicidial-automation/ -name "*.log" -mtime +30 -delete
